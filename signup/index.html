@@ -50,7 +50,6 @@ ul.slots > li { border-top: 1px solid var(--line); }
 ul.slots > li:first-child { border-top: 0; }
 .slot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; min-height: 52px; }
 .slot .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.slot .was { font-size: 13px; color: var(--muted); }
 .slot.filled .who { font-weight: 500; }
 .check { width: 22px; height: 22px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: inline-grid; place-items: center; font-size: 13px; flex: none; }
 .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px dashed var(--line); flex: none; }
@@ -140,7 +139,7 @@ function slotHTML(s, r) {
   }
   const expanded = openSeat === s.id;
   return `<li><div class="slot"><span class="who"><span class="dot" aria-hidden="true"></span>
-      <span>Open${s.was ? ` <span class="was">· 2026: ${esc(s.was)}</span>` : ''}</span></span>
+      <span>Open</span></span>
       <button type="button" class="take" data-seat="${esc(s.id)}" aria-expanded="${expanded}" aria-label="Sign up for ${esc(r.name)}">${expanded ? 'Close' : 'Sign up'}</button></div>
     ${expanded ? formHTML(s, r) : ''}</li>`;
 }

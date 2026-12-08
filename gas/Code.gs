@@ -335,7 +335,7 @@ function roster() {
         id: x.role.id, name: x.role.name, side: x.side, group: x.group, owns: clip(x.role.owns, 400),
         seats: (x.role.seats || []).map(function (s) {
           var open = takeable(s);
-          return { id: s.id, open: open, name: open ? '' : first(s.n), was: s.s === 'ask' && !isOpenName(s.n) ? first(s.n) : '' };
+          return { id: s.id, open: open, name: open ? '' : first(s.n) }; // 2026 names stay off the public roster
         })
       };
     })
