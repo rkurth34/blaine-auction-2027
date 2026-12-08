@@ -735,7 +735,7 @@ $('q').addEventListener('input', () => applyFilter());
 document.querySelectorAll('input[name="status"]').forEach(r => r.addEventListener('change', () => { status = r.value; applyFilter(); }));
 
 /* ---------- saving ---------- */
-let saving = false, dirty = false, saveTimer = null, retry = 0;
+let saving = false, dirty = false, saveTimer = null, retry = 0, baseRev = '';
 function setSaveState(text, bad) { const el = $('saveState'); el.textContent = text; el.classList.toggle('bad', !!bad); }
 function remember() { history.push(JSON.stringify(chart)); if (history.length > 60) history.shift(); $('undoBtn').disabled = false; }
 // A field edit: no re-render.
@@ -747,7 +747,8 @@ async function flush() {
   if (saving || !dirty || !chart) return;
   saving = true; dirty = false;
   try {
-    await saveOrg(clone(chart));
+    const res = await saveOrg(clone(chart), baseRev);
+    if (res && res.rev) baseRev = res.rev;
     retry = 0;
     if (!dirty) setSaveState('Saved');
   } catch (e) {
@@ -1024,14 +1025,15 @@ async function refresh() {
   try { res = await readOrg(); } catch (e) { return; }
   if (!res || !res.chart || busy()) return;
   const remote = ensureSteps(res.chart);
-  if (JSON.stringify(remote) === JSON.stringify(chart)) return;
-  chart = remote; render(); say('Updated with a teammate’s changes.');
+  if (JSON.stringify(remote) === JSON.stringify(chart)) { baseRev = res.rev || baseRev; return; }
+  chart = remote; baseRev = res.rev || baseRev; render(); say('Updated with a teammate’s changes.');
 }
 
 (async () => {
   try {
     const res = await readOrg();
     chart = res.chart ? ensureSteps(clone(res.chart)) : null;
+    baseRev = res.rev || '';
     setSaveState(chart ? 'Saved' : 'Nothing saved yet');
   } catch (e) {
     setSaveState('Couldn’t load the chart. Reload to try again.', true);

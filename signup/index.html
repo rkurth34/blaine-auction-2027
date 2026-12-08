@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Join the Blaine Auction Committee</title>
+<title>Blaine Auction Committee Sign-up</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Public+Sans:wght@400;500;600&display=swap">
 <style>
-/* Public committee sign-up. One short form; no passcode. Saves a row to the sheet's Signups tab. */
+/* Public committee roster. Every role and seat from the org chart; click an open spot to take it. No passcode.
+   Reads and writes through the Apps Script web app (roster / takeSeat), which saves to the org chart and the Signups tab. */
 :root {
   --bg: #f3f5f8; --surface: #ffffff; --ink: #17233a; --muted: #5a667c; --line: #d9dfe8;
-  --accent: #1f4fbf; --accent-ink: #ffffff; --paddle: #f2b632; --danger: #b0261d; --ok: #1d7a4a;
+  --accent: #1f4fbf; --accent-ink: #ffffff; --accent-soft: #e8eefc; --danger: #b0261d; --ok: #1d7a4a; --ok-bg: #e3f3ea;
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "Public Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   color-scheme: light;
@@ -19,97 +20,223 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0f1520; --surface: #172131; --ink: #e6ebf3; --muted: #9aa6ba; --line: #2a3648;
-    --accent: #7ea2ff; --accent-ink: #0f1520; --danger: #ff958b; --ok: #7fd6a4;
+    --accent: #7ea2ff; --accent-ink: #0f1520; --accent-soft: #1d2a45; --danger: #ff958b; --ok: #7fd6a4; --ok-bg: #173328;
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
-button, input, textarea { font: inherit; color: inherit; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.45; }
+button, input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
-.wrap { max-width: 520px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 18px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px)); display: grid; gap: 18px; }
 .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-h1 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 7vw, 38px); line-height: 1.05; margin: 4px 0 0; }
-form, .done { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 14px; }
-label, legend { font-size: 13px; font-weight: 600; color: var(--muted); }
-.field { display: grid; gap: 4px; }
-input[type="text"], input[type="email"], input[type="tel"], textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
-textarea { resize: vertical; min-height: 70px; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips label { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 500; font-size: 14px; cursor: pointer; }
-.chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.chips input:checked + span { font-weight: 600; }
-.chips label:has(input:checked) { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.chips label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
-.two { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-.trap { position: absolute; left: -9999px; }
-button[type="submit"] { min-height: 46px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 7vw, 40px); line-height: 1.05; margin: 4px 0 0; }
+.sub { margin: 6px 0 0; color: var(--muted); }
+.sub b { color: var(--ink); }
+.bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.bar button { min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 14px; font-weight: 500; }
+.bar button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+h2 { font-family: var(--display); font-weight: 600; font-size: 22px; margin: 10px 0 0; }
+h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 6px 0 -6px; }
+.role { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.role-head { padding: 14px 16px 10px; display: grid; gap: 2px; }
+.role-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.role-name { font-weight: 600; font-size: 17px; }
+.tally { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.tally.full { color: var(--ok); font-weight: 600; }
+.owns { color: var(--muted); font-size: 14px; margin: 0; }
+ul.slots { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+ul.slots > li { border-top: 1px solid var(--line); }
+ul.slots > li:first-child { border-top: 0; }
+.slot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; min-height: 52px; }
+.slot .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.slot .was { font-size: 13px; color: var(--muted); }
+.slot.filled .who { font-weight: 500; }
+.check { width: 22px; height: 22px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: inline-grid; place-items: center; font-size: 13px; flex: none; }
+.dot { width: 22px; height: 22px; border-radius: 50%; border: 2px dashed var(--line); flex: none; }
+.slot.mine { background: var(--ok-bg); }
+.take { min-height: 38px; padding: 6px 16px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.take[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+form { padding: 4px 16px 16px; display: grid; gap: 10px; background: var(--accent-soft); }
+.row2 { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.field { display: grid; gap: 3px; }
+label { font-size: 13px; font-weight: 600; color: var(--muted); }
+input[type="text"], input[type="email"], input[type="tel"] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.actions { display: flex; gap: 8px; align-items: center; }
+.actions button { min-height: 42px; padding: 6px 18px; border-radius: 10px; border: 0; font-weight: 600; cursor: pointer; }
+.go { background: var(--accent); color: var(--accent-ink); }
+.cancel { background: transparent; color: var(--muted); }
 button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .err { color: var(--danger); font-size: 14px; margin: 0; }
-.done h2 { font-family: var(--display); font-weight: 600; margin: 0; color: var(--ok); }
-.done p { margin: 0; }
+.trap { position: absolute; left: -9999px; }
+.msg { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 15px; box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+.msg:empty { display: none; }
+.empty { color: var(--muted); padding: 20px 0; }
 </style>
 </head>
 <body>
 <main class="wrap">
   <div>
     <div class="eyebrow">Catharine Blaine K-8 PTA · 2027 Auction</div>
-    <h1>Join the auction committee</h1>
+    <h1>Auction committee sign-up</h1>
+    <p class="sub" id="sub">Loading…</p>
   </div>
-
-  <form id="form" novalidate>
-    <div class="field"><label for="name">Name</label><input type="text" id="name" autocomplete="name" maxlength="80" required></div>
-    <div class="two">
-      <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="email" maxlength="120" required></div>
-      <div class="field"><label for="phone">Phone</label><input type="tel" id="phone" autocomplete="tel" maxlength="40"></div>
-    </div>
-    <fieldset>
-      <legend>I'd like to help with</legend>
-      <div class="chips" id="help"></div>
-    </fieldset>
-    <div class="field"><label for="note">Anything else</label><textarea id="note" maxlength="600"></textarea></div>
-    <div class="trap" aria-hidden="true"><label for="website">Website</label><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
-    <p class="err" id="err" role="alert" hidden></p>
-    <button type="submit" id="send">Sign up</button>
-  </form>
-
-  <div class="done" id="done" hidden role="status">
-    <h2>Thank you!</h2>
-    <p>You're on the list. Someone from the auction team will be in touch.</p>
-  </div>
+  <div class="bar" id="bar" role="group" aria-label="Show" hidden></div>
+  <div id="list"></div>
 </main>
+<div class="msg" id="msg" role="status" aria-live="polite"></div>
 <script type="module">
 import { API_URL } from '/lib/config.js';
 
-const AREAS = ['Business donations', 'Family donations', 'Sponsors', 'Hosted events', 'Class art', 'Event night', 'Wherever needed'];
 const $ = id => document.getElementById(id);
-$('help').innerHTML = AREAS.map((a, i) => `<label><input type="checkbox" value="${a}" id="h${i}"><span>${a}</span></label>`).join('');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ME = 'blaine27.me';
+let roles = [], side = 'all', openSeat = null, busy = false, mine = new Set();
+try { JSON.parse(localStorage.getItem(ME + '.seats') || '[]').forEach(id => mine.add(id)); } catch (e) {}
 
-function fail(text) { $('err').textContent = text; $('err').hidden = false; }
+async function api(body) {
+  const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' });
+  if (!res.ok) throw new Error('server');
+  return res.json();
+}
+let msgTimer;
+function say(text) { $('msg').textContent = text; clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 6000); }
 
-$('form').addEventListener('submit', async e => {
-  e.preventDefault();
-  $('err').hidden = true;
-  const v = id => $(id).value.trim();
-  const body = {
-    action: 'signup', name: v('name'), email: v('email'), phone: v('phone'), note: v('note'), website: $('website').value,
-    help: [...document.querySelectorAll('#help input:checked')].map(x => x.value).join(', ')
-  };
-  if (!body.name) { $('name').focus(); return fail('Please add your name.'); }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { $('email').focus(); return fail('Please add a working email.'); }
-  $('send').disabled = true; $('send').textContent = 'Sending…';
-  try {
-    const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    $('form').hidden = true; $('done').hidden = false; $('done').focus?.();
-  } catch (err) {
-    fail(err && err.message && !/fetch|JSON|network/i.test(err.message) ? err.message : 'That didn’t go through. Please try again.');
-    $('send').disabled = false; $('send').textContent = 'Sign up';
+const openCount = list => list.reduce((n, r) => n + r.seats.filter(s => s.open).length, 0);
+
+function render() {
+  const sides = [...new Set(roles.map(r => r.side))];
+  const total = openCount(roles);
+  $('sub').innerHTML = roles.length ? `<b>${total}</b> open spot${total === 1 ? '' : 's'}. Pick one to sign up.` : '';
+  $('bar').hidden = sides.length < 2;
+  $('bar').innerHTML = [['all', 'All'], ['open', 'Open spots'], ...sides.map(s => [s, s])]
+    .map(([k, l]) => `<button type="button" data-side="${esc(k)}" aria-pressed="${side === k}">${esc(l)}</button>`).join('');
+  let shown = roles.filter(r => side === 'all' || side === 'open' ? true : r.side === side);
+  if (side === 'open') shown = shown.filter(r => r.seats.some(s => s.open));
+  if (!shown.length) { $('list').innerHTML = `<p class="empty">${roles.length ? 'Every spot here is taken.' : 'No roles yet.'}</p>`; return; }
+  let html = '', lastSide = '', lastGroup = '';
+  shown.forEach(r => {
+    if (r.side !== lastSide) { html += `<h2>${esc(r.side)}</h2>`; lastSide = r.side; lastGroup = ''; }
+    if (r.group && r.group !== lastGroup) { html += `<h3>${esc(r.group)}</h3>`; lastGroup = r.group; }
+    const filled = r.seats.filter(s => !s.open).length;
+    html += `<section class="role" aria-labelledby="rn-${esc(r.id)}">
+      <div class="role-head"><div class="role-top"><span class="role-name" id="rn-${esc(r.id)}">${esc(r.name)}</span>
+        <span class="tally${filled >= r.seats.length ? ' full' : ''}">${filled} of ${r.seats.length} filled</span></div>
+        ${r.owns ? `<p class="owns">${esc(r.owns)}</p>` : ''}</div>
+      <ul class="slots">${r.seats.map(s => slotHTML(s, r)).join('')}</ul></section>`;
+  });
+  $('list').innerHTML = html;
+  if (openSeat) {
+    const f = document.querySelector(`form[data-seat="${CSS.escape(openSeat)}"]`);
+    if (f) prefill(f);
   }
+}
+
+function slotHTML(s, r) {
+  if (!s.open) {
+    return `<li><div class="slot filled${mine.has(s.id) ? ' mine' : ''}"><span class="who"><span class="check" aria-hidden="true">✓</span><span>${esc(s.name || 'Filled')}</span></span></div></li>`;
+  }
+  const expanded = openSeat === s.id;
+  return `<li><div class="slot"><span class="who"><span class="dot" aria-hidden="true"></span>
+      <span>Open${s.was ? ` <span class="was">· 2026: ${esc(s.was)}</span>` : ''}</span></span>
+      <button type="button" class="take" data-seat="${esc(s.id)}" aria-expanded="${expanded}" aria-label="Sign up for ${esc(r.name)}">${expanded ? 'Close' : 'Sign up'}</button></div>
+    ${expanded ? formHTML(s, r) : ''}</li>`;
+}
+
+function formHTML(s, r) {
+  const id = 'f-' + s.id;
+  return `<form data-seat="${esc(s.id)}" novalidate aria-label="Sign up for ${esc(r.name)}">
+    <div class="row2">
+      <div class="field"><label for="${id}-n">Name</label><input type="text" id="${id}-n" name="name" autocomplete="name" maxlength="80" required></div>
+      <div class="field"><label for="${id}-e">Email</label><input type="email" id="${id}-e" name="email" autocomplete="email" maxlength="120" required></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label for="${id}-p">Phone</label><input type="tel" id="${id}-p" name="phone" autocomplete="tel" maxlength="40"></div>
+      <div class="field"><label for="${id}-o">Note</label><input type="text" id="${id}-o" name="note" maxlength="300"></div>
+    </div>
+    <div class="trap" aria-hidden="true"><label for="${id}-w">Website</label><input type="text" id="${id}-w" name="website" tabindex="-1" autocomplete="off"></div>
+    <p class="err" role="alert" hidden></p>
+    <div class="actions"><button type="submit" class="go">Sign me up</button><button type="button" class="cancel">Cancel</button></div>
+  </form>`;
+}
+
+function prefill(f) {
+  try {
+    const me = JSON.parse(localStorage.getItem(ME) || '{}');
+    ['name', 'email', 'phone'].forEach(k => { if (me[k] && !f.elements[k].value) f.elements[k].value = me[k]; });
+  } catch (e) {}
+}
+
+function toggle(seat) {
+  openSeat = openSeat === seat ? null : seat;
+  render();
+  if (openSeat) {
+    const f = document.querySelector(`form[data-seat="${CSS.escape(openSeat)}"]`);
+    const first = [...f.querySelectorAll('input[required]')].find(i => !i.value) || f.elements.name;
+    first.focus();
+  } else {
+    document.querySelector(`.take[data-seat="${CSS.escape(seat)}"]`)?.focus();
+  }
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.side) { side = b.dataset.side; openSeat = null; render(); return; }
+  if (b.classList.contains('take')) { toggle(b.dataset.seat); return; }
+  if (b.classList.contains('cancel')) { toggle(openSeat); }
 });
+
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('form[data-seat]'); if (!f) return;
+  e.preventDefault();
+  if (busy) return;
+  const err = f.querySelector('.err');
+  const fail = t => { err.textContent = t; err.hidden = false; };
+  err.hidden = true;
+  const v = k => f.elements[k].value.trim();
+  const body = { action: 'takeSeat', seat: f.dataset.seat, name: v('name'), email: v('email'), phone: v('phone'), note: v('note'), website: f.elements.website.value };
+  if (!body.name) { f.elements.name.focus(); return fail('Please add your name.'); }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { f.elements.email.focus(); return fail('Please add a working email.'); }
+  const btn = f.querySelector('.go');
+  busy = true; btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const data = await api(body);
+    if (data.taken !== undefined) {
+      openSeat = null; await load();
+      say(`${data.taken || 'Someone'} just took that spot. Pick another.`);
+      return;
+    }
+    if (data.error) throw new Error(data.error);
+    try { localStorage.setItem(ME, JSON.stringify({ name: body.name, email: body.email, phone: body.phone })); } catch (x) {}
+    if (data.seat) { mine.add(data.seat); try { localStorage.setItem(ME + '.seats', JSON.stringify([...mine])); } catch (x) {} }
+    const role = roles.find(r => r.seats.some(s => s.id === body.seat));
+    const seat = role && role.seats.find(s => s.id === body.seat);
+    if (seat) { seat.open = false; seat.name = data.name || body.name.split(' ')[0]; }
+    openSeat = null; render();
+    say(`You're signed up for ${role ? role.name : 'the committee'}. Thank you!`);
+    load();
+  } catch (x) {
+    fail(x && x.message && !/fetch|JSON|network|server/i.test(x.message) ? x.message : 'That didn’t go through. Please try again.');
+    btn.disabled = false; btn.textContent = 'Sign me up';
+  } finally { busy = false; }
+});
+
+async function load() {
+  try {
+    const data = await api({ action: 'roster' });
+    if (data.error) throw new Error(data.error);
+    if (openSeat || busy) { roles = data.roles || []; if (!roles.some(r => r.seats.some(s => s.id === openSeat && s.open))) openSeat = null; else return; }
+    roles = data.roles || [];
+    render();
+  } catch (e) {
+    if (!roles.length) $('sub').textContent = 'Couldn’t load the roles. Reload to try again.';
+  }
+}
+
+load();
+setInterval(() => { if (!document.hidden && !openSeat && !busy) load(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !openSeat && !busy) load(); });
 </script>
 </body>
 </html>

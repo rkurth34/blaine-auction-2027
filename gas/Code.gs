@@ -14,10 +14,13 @@
  *   remove    { tab, id }                      -> { ok }
  *   claim     { tab, id, asker, by }           -> { row } or { taken: name }
  *   setting   { name, value }                  -> { ok }         Tracker settings tab
- *   saveOrg   { chart, rev }                   -> { rev }        Org chart JSON + readable tabs
+ *   saveOrg   { chart, base }                  -> { rev }        Org chart JSON + readable tabs. base is the rev the page
+ *                                                               loaded; seats taken on /signup/ since then are kept.
  *   readOrg   {}                               -> { chart, rev }
  *   signup    { name, email, phone, help, note } -> { ok }        public: the committee sign-up form, no passcode
  *             Each sign-up is emailed to the addresses in Script Properties (NOTIFY_TO, comma separated).
+ *   roster    {}                               -> { roles, rev }  public: committee roles and seats, first names only
+ *   takeSeat  { seat, name, email, phone, note } -> { ok, seat } or { taken }   public: claim an open seat on /signup/
  *
  * The Calendar, Links and Signups tabs use read / upsert / remove like any other tab. Each is created
  * on first use, with every cell kept as plain text so dates and times come back as typed.
@@ -29,7 +32,7 @@ var ORG_DATA = 'Org chart data';
 var NEW_TABS = {
   Calendar: ['id', 'date', 'end', 'time', 'title', 'type', 'status', 'owner', 'note', 'source', 'updatedAt'],
   Links: ['id', 'name', 'url', 'group', 'note', 'order', 'updatedAt'],
-  Signups: ['id', 'at', 'name', 'email', 'phone', 'help', 'note', 'status', 'updatedAt']
+  Signups: ['id', 'at', 'name', 'email', 'phone', 'help', 'note', 'status', 'updatedAt', 'seat']
 };
 var SIGNUPS_PER_DAY = 100;
 
@@ -42,6 +45,8 @@ function doPost(e) {
   try {
     var b = JSON.parse(e.postData.contents);
     if (b.action === 'signup') return out(locked(function () { return signup(b); }));
+    if (b.action === 'roster') return out(roster());
+    if (b.action === 'takeSeat') return out(locked(function () { return takeSeat(b, true); }));
     var pass = PropertiesService.getScriptProperties().getProperty('PASSCODE');
     if (!pass || String(b.key || '') !== pass) return out({ error: 'passcode' });
     res = handle(b);
@@ -64,7 +69,7 @@ function handle(b) {
     case 'claim': return locked(function () { return claim(b.tab, b.id, b.asker, b.by); });
     case 'setting': return locked(function () { setSetting(b.name, b.value); return { ok: true }; });
     case 'readOrg': return readOrg();
-    case 'saveOrg': return locked(function () { return saveOrg(b.chart); });
+    case 'saveOrg': return locked(function () { return saveOrg(keepClaims(b.chart, b.base)); });
     default: return { error: 'unknown action' };
   }
 }
@@ -287,19 +292,144 @@ function notify(row) {
       to: to,
       replyTo: row.email,
       name: 'Blaine Auction sign-ups',
-      subject: 'Committee sign-up: ' + row.name,
+      subject: 'Committee sign-up: ' + row.name + (row.seat ? ', ' + row.help : ''),
       body: [
-        row.name + ' signed up for the auction committee.',
+        row.name + (row.seat ? ' signed up for ' + row.help + '.' : ' signed up for the auction committee.'),
         '',
         'Email: ' + row.email,
         'Phone: ' + (row.phone || '-'),
-        'Help with: ' + (row.help || '-'),
+        (row.seat ? 'Role: ' : 'Help with: ') + (row.help || '-'),
         'Note: ' + (row.note || '-'),
         '',
-        'Add them to Contacts from Auction HQ: https://blaine-auction-2027.vercel.app/'
+        row.seat ? 'They now show in the org chart: https://blaine-auction-2027.vercel.app/org/' : 'Add them to Contacts from Auction HQ: https://blaine-auction-2027.vercel.app/'
       ].join('\n')
     });
   } catch (e) {}
+}
+
+/* ---------- public roster: every committee seat, and claiming an open one ---------- */
+
+// Committee roles in chart order. Leadership and the advisors panel are not on the roster.
+function committeeRoles(c) {
+  var out = [];
+  (c.branches || []).forEach(function (b) {
+    (b.groups || []).forEach(function (g) {
+      (g.roles || []).forEach(function (r) { out.push({ side: b.name, group: g.name, role: r }); });
+    });
+  });
+  return out;
+}
+
+function first(n) { return clip(n, 80).split(' ')[0]; }
+function isOpenName(n) { var v = clip(n, 80).toLowerCase(); return !v || v === 'open seat'; }
+// A seat anyone can take: open, or still held for a 2026 volunteer who hasn't said yes yet.
+function takeable(s) { return s.s === 'open' || s.s === 'ask'; }
+
+function roster() {
+  var o = readOrg();
+  if (!o.chart) return { roles: [], rev: o.rev };
+  return {
+    rev: o.rev,
+    roles: committeeRoles(o.chart).map(function (x) {
+      return {
+        id: x.role.id, name: x.role.name, side: x.side, group: x.group, owns: clip(x.role.owns, 400),
+        seats: (x.role.seats || []).map(function (s) {
+          var open = takeable(s);
+          return { id: s.id, open: open, name: open ? '' : first(s.n), was: s.s === 'ask' && !isOpenName(s.n) ? first(s.n) : '' };
+        })
+      };
+    })
+  };
+}
+
+function findSeatIn(c, id) {
+  var list = committeeRoles(c);
+  for (var i = 0; i < list.length; i++) {
+    var seats = list[i].role.seats || [];
+    for (var j = 0; j < seats.length; j++) if (String(seats[j].id) === String(id)) return { seat: seats[j], role: list[i].role };
+  }
+  return null;
+}
+
+function seatRow(t) {
+  if (t.headers.indexOf('seat') === -1) {
+    t.sh.getRange(1, t.headers.length + 1).setValue('seat').setFontWeight('bold');
+    t.sh.getRange(1, t.headers.length + 1, t.sh.getMaxRows(), 1).setNumberFormat('@');
+    t.headers.push('seat');
+  }
+  return t;
+}
+
+// Claim one seat. sendMail is false only in testRoster().
+function takeSeat(b, sendMail) {
+  if (b.website) return { ok: true };
+  var row = { name: clip(b.name, 80), email: clip(b.email, 120), phone: clip(b.phone, 40), note: clip(b.note, 600) };
+  if (!row.name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return { error: 'Please add your name and email.' };
+  var o = readOrg();
+  var f = o.chart && findSeatIn(o.chart, b.seat);
+  if (!f) return { error: 'That spot is no longer on the list. Reload to see the latest.' };
+  if (!takeable(f.seat)) return { taken: first(f.seat.n) };
+  var t = seatRow(table('Signups'));
+  var today = new Date().toISOString().slice(0, 10);
+  var at = t.headers.indexOf('at');
+  if (t.rows.filter(function (r) { return String(r[at]).slice(0, 10) === today; }).length >= SIGNUPS_PER_DAY) {
+    return { error: 'Sign-ups are closed for today. Please try again tomorrow.' };
+  }
+  row.at = new Date().toISOString();
+  var was = f.seat.s === 'ask' && !isOpenName(f.seat.n) ? f.seat.n : '';
+  f.seat.n = row.name; f.seat.e = row.email; f.seat.s = 'set';
+  f.seat.note = clip('Signed up ' + row.at.slice(0, 10) + (row.phone ? ', ' + row.phone : '') + (was && was !== row.name ? ', took ' + was + '\'s 2026 spot' : '') + (row.note ? '. ' + row.note : ''), 600);
+  saveOrg(o.chart);
+  row.id = 'su-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  row.help = f.role.name;
+  row.seat = f.seat.id;
+  row.status = 'new';
+  row.updatedAt = row.at;
+  t.sh.appendRow(t.headers.map(function (h) { return safe(row[h]); }));
+  if (sendMail) notify(row);
+  return { ok: true, seat: f.seat.id, name: first(row.name), row: row.id };
+}
+
+// The org chart page saves the whole chart. Seats claimed on /signup/ after the rev that page loaded
+// are put back, so a teammate's save never wipes out a sign-up they hadn't seen yet.
+function keepClaims(chart, base) {
+  if (!chart || !base) return chart;
+  var t = table('Signups');
+  var c = { seat: t.headers.indexOf('seat'), at: t.headers.indexOf('at'), name: t.headers.indexOf('name'), email: t.headers.indexOf('email') };
+  if (c.seat === -1) return chart;
+  t.rows.slice().reverse().forEach(function (r) { // newest first, so the latest claim of a seat wins
+    if (!r[c.seat] || String(r[c.at]) <= String(base)) return;
+    var f = findSeatIn(chart, r[c.seat]);
+    if (!f || !takeable(f.seat)) return;
+    f.seat.n = String(r[c.name]); f.seat.e = String(r[c.email]); f.seat.s = 'set';
+    f.seat.note = 'Signed up ' + String(r[c.at]).slice(0, 10);
+  });
+  return chart;
+}
+
+// Run from the editor to check the roster without sending mail. Takes the first open seat,
+// checks it, then puts the chart and the Signups tab back the way they were.
+function testRoster() {
+  var before = readOrg().chart;
+  var r = roster();
+  var open = null;
+  r.roles.some(function (x) { return x.seats.some(function (s) { if (s.open) { open = s.id; return true; } }); });
+  if (!open) throw new Error('no open seat to test with');
+  var res = takeSeat({ seat: open, name: 'Roster Test', email: 'roster-test@example.com', note: 'automated test' }, false);
+  var again = takeSeat({ seat: open, name: 'Second Test', email: 'second-test@example.com' }, false);
+  var after = roster();
+  var shown = null;
+  after.roles.forEach(function (x) { x.seats.forEach(function (s) { if (s.id === open) shown = s; }); });
+  var stale = keepClaims(JSON.parse(JSON.stringify(before)), r.rev);
+  var kept = findSeatIn(stale, open).seat.n;
+  saveOrg(before);
+  var t = table('Signups');
+  var idCol = t.headers.indexOf('id');
+  for (var i = t.rows.length - 1; i >= 0; i--) if (String(t.rows[i][idCol]) === String(res.row)) t.sh.deleteRow(i + 2);
+  var report = { took: res, second: again, shownAfter: shown, keptOnStaleSave: kept, restored: findSeatIn(readOrg().chart, open).seat.s };
+  Logger.log(JSON.stringify(report));
+  if (!res.ok || !again.taken || !shown || shown.open || shown.name !== 'Roster' || kept !== 'Roster Test') throw new Error('roster test failed: ' + JSON.stringify(report));
+  return report;
 }
 
 function authorize() {
