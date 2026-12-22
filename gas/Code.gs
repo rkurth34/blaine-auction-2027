@@ -14,9 +14,12 @@
  *   remove    { tab, id }                      -> { ok }
  *   claim     { tab, id, asker, by }           -> { row } or { taken: name }
  *   setting   { name, value }                  -> { ok }         Tracker settings tab
- *   saveOrg   { chart, base }                  -> { rev }        Org chart JSON + readable tabs. base is the rev the page
- *                                                               loaded; seats taken on /signup/ since then are kept.
- *   readOrg   {}                               -> { chart, rev }
+ *   saveOrg   { chart, base, baseHash }        -> { rev, hash }  Org chart JSON + readable tabs. base and baseHash are the
+ *                                                               rev and hash the page last loaded or saved. If the chart has
+ *                                                               changed since, nothing is written and the reply is
+ *                                                               { error: 'stale', conflict: { chart, rev, hash } } so the page
+ *                                                               can merge its edits into the newer chart and save again.
+ *   readOrg   {}                               -> { chart, rev, hash }
  *   signup    { name, email, phone, help, note } -> { ok }        public: the committee sign-up form, no passcode
  *             Each sign-up is emailed to the addresses in Script Properties (NOTIFY_TO, comma separated).
  *   roster    {}                               -> { roles, rev }  public: committee roles and seats, first names only
@@ -68,8 +71,8 @@ function handle(b) {
     case 'remove': return locked(function () { return { ok: remove(b.tab, b.id) }; });
     case 'claim': return locked(function () { return claim(b.tab, b.id, b.asker, b.by); });
     case 'setting': return locked(function () { setSetting(b.name, b.value); return { ok: true }; });
-    case 'readOrg': return readOrg();
-    case 'saveOrg': return locked(function () { return saveOrg(keepClaims(b.chart, b.base)); });
+    case 'readOrg': return withHash(readOrg());
+    case 'saveOrg': return locked(function () { return saveChecked(b); });
     default: return { error: 'unknown action' };
   }
 }
@@ -222,6 +225,28 @@ function saveOrg(chart) {
   sh.getRange(2, 2, parts.length, 1).setNumberFormat('@');
   writeOrgTabs(chart);
   return { rev: rev };
+}
+
+// Only save over the chart this page last saw. A tab left open with an older copy gets the newer
+// chart back instead, so it can never wipe out edits made since it loaded (from another tab, a
+// sign-up, or someone editing the sheet). The hash also catches edits that left the rev alone.
+function saveChecked(b) {
+  var cur = withHash(readOrg());
+  var stale = String(b.base || '') !== cur.rev || (b.baseHash && cur.chart && b.baseHash !== cur.hash);
+  if (stale) return { error: 'stale', conflict: cur };
+  var saved = saveOrg(keepClaims(b.chart, b.base));
+  saved.hash = orgHash(b.chart);
+  return saved;
+}
+
+function withHash(o) {
+  o.hash = o.chart ? orgHash(o.chart) : '';
+  return o;
+}
+
+function orgHash(chart) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(chart), Utilities.Charset.UTF_8);
+  return bytes.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
 }
 
 function writeOrgTabs(c) {

@@ -392,6 +392,7 @@ const CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="
 const WORD = { set: 'Confirmed', ask: 'Ask to return', open: 'Open', partner: 'Partner' };
 const STATUSES = ['set', 'ask', 'open', 'partner'];
 import { readOrg, saveOrg, read, upsert, poll } from '/lib/api.js';
+import { merge3 } from '/lib/merge.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -825,38 +826,76 @@ $('q').addEventListener('input', () => applyFilter());
 document.querySelectorAll('input[name="status"]').forEach(r => r.addEventListener('change', () => { status = r.value; applyFilter(); }));
 
 /* ---------- saving ---------- */
-let saving = false, dirty = false, saveTimer = null, retry = 0, baseRev = '';
+// base*: the chart as the sheet last had it, from this tab's view. Saves only go through if the sheet
+// still has that copy; otherwise this tab's edits are merged into the newer chart and saved again,
+// so an old open tab never wipes out edits made elsewhere.
+let saving = false, dirty = false, saveTimer = null, retry = 0, baseRev = '', baseHash = '', baseChart = null, clashes = 0;
+function setBase(c, rev, hash) { baseChart = c ? clone(c) : null; baseRev = rev || ''; baseHash = hash || ''; }
 function setSaveState(text, bad) { const el = $('saveState'); el.textContent = text; el.classList.toggle('bad', !!bad); }
-function remember() { history.push(JSON.stringify(chart)); if (history.length > 60) history.shift(); $('undoBtn').disabled = false; }
+// Undo keeps the chart before and after each edit, and takes back only that edit, so a teammate's
+// change that came in since stays.
+function remember() { history.push({ before: JSON.stringify(chart), after: null }); if (history.length > 60) history.shift(); $('undoBtn').disabled = false; }
+function settle() { const h = history[history.length - 1]; if (h && h.after === null) h.after = JSON.stringify(chart); }
 // A field edit: no re-render.
-function edit(mutator) { if (!chart) return; remember(); mutator(); syncAll(); scheduleSave(); }
+function edit(mutator) { if (!chart) return; remember(); mutator(); settle(); syncAll(); scheduleSave(); }
 // A structural edit: re-render.
-function change(mutator, message) { if (!chart) return; remember(); mutator(); render(); if (message) say(message); scheduleSave(); }
+function change(mutator, message) { if (!chart) return; remember(); mutator(); settle(); render(); if (message) say(message); scheduleSave(); }
 function scheduleSave() { dirty = true; setSaveState('Saving…'); clearTimeout(saveTimer); saveTimer = setTimeout(flush, 700); }
 async function flush() {
   if (saving || !dirty || !chart) return;
   saving = true; dirty = false;
+  const sent = clone(chart);
   try {
-    const res = await saveOrg(clone(chart), baseRev);
-    if (res && res.rev) baseRev = res.rev;
-    retry = 0;
+    const res = await saveOrg(sent, baseRev, baseHash);
+    if (res && res.rev) setBase(sent, res.rev, res.hash);
+    retry = 0; clashes = 0;
     if (!dirty) setSaveState('Saved');
   } catch (e) {
-    dirty = true; retry++;
-    setSaveState('Not saved yet. Retrying…', true);
-    clearTimeout(saveTimer); saveTimer = setTimeout(flush, Math.min(30000, 2000 * retry));
+    const c = e && e.data && e.data.conflict;
+    dirty = true;
+    if (c && c.chart) {
+      clashes++;
+      chart = ensureSteps(merge3(baseChart, chart, clone(c.chart)));
+      setBase(c.chart, c.rev, c.hash);
+      renderKeep(); say('Updated with a teammate’s changes.');
+      clearTimeout(saveTimer); saveTimer = setTimeout(flush, clashes < 4 ? 200 : Math.min(30000, 2000 * clashes));
+    } else {
+      retry++;
+      setSaveState('Not saved yet. Retrying…', true);
+      clearTimeout(saveTimer); saveTimer = setTimeout(flush, Math.min(30000, 2000 * retry));
+    }
   } finally {
     saving = false;
-    if (dirty && !retry) flush();
+    if (dirty && !retry && !clashes) flush();
   }
 }
 addEventListener('beforeunload', e => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } });
 $('undoBtn').addEventListener('click', () => {
-  if (!history.length) return;
-  chart = JSON.parse(history.pop());
+  const h = history.pop();
+  if (!h || !chart) return;
+  chart = h.after ? ensureSteps(merge3(JSON.parse(h.after), JSON.parse(h.before), chart)) : JSON.parse(h.before);
   $('undoBtn').disabled = !history.length;
   render(); say('Undone.'); scheduleSave();
 });
+// Re-render with newer data while keeping whatever the person is typing in place.
+function renderKeep() {
+  if (dragging) return; // the drop re-renders
+  const act = document.activeElement;
+  const b = act && act.dataset && act.dataset.k ? bound(act) : null;
+  if (!b) { render(); return; }
+  const sel = Object.keys(act.dataset).map(k => `[data-${k.replace(/[A-Z]/g, x => '-' + x.toLowerCase())}="${CSS.escape(act.dataset[k])}"]`).join('');
+  const inTable = !!act.closest('#tableView, table');
+  const value = act.value, start = act.selectionStart, end = act.selectionEnd;
+  render();
+  const el = [...document.querySelectorAll(sel)].find(x => !!x.closest('#tableView, table') === inTable) || document.querySelector(sel);
+  if (!el) return;
+  el.value = value; el.focus();
+  try { el.setSelectionRange(start, end); } catch (err) {}
+  const nb = bound(el);
+  if (nb && String(nb.o[nb.k] == null ? '' : nb.o[nb.k]) !== value) {
+    el.addEventListener('blur', () => el.dispatchEvent(new Event('change', { bubbles: true })), { once: true });
+  }
+}
 
 let dragging = false;
 const busy = () => saving || dirty || dragging || !!(document.activeElement && document.activeElement.matches && document.activeElement.matches('.fx, select.inline'));
@@ -1152,16 +1191,17 @@ async function refresh() {
   let res;
   try { res = await readOrg(); } catch (e) { return; }
   if (!res || !res.chart || busy()) return;
-  const remote = ensureSteps(res.chart);
-  if (JSON.stringify(remote) === JSON.stringify(chart)) { baseRev = res.rev || baseRev; return; }
-  chart = remote; baseRev = res.rev || baseRev; render(); say('Updated with a teammate’s changes.');
+  setBase(res.chart, res.rev, res.hash);
+  const remote = ensureSteps(clone(res.chart));
+  if (JSON.stringify(remote) === JSON.stringify(chart)) return;
+  chart = remote; render(); say('Updated with a teammate’s changes.');
 }
 
 (async () => {
   try {
     const res = await readOrg();
     chart = res.chart ? ensureSteps(clone(res.chart)) : null;
-    baseRev = res.rev || '';
+    setBase(res.chart, res.rev, res.hash);
     setSaveState(chart ? 'Saved' : 'Nothing saved yet');
     if (chart && migrated) scheduleSave();
   } catch (e) {
